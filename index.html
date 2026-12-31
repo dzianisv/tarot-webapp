@@ -282,8 +282,11 @@ let staged = null; // { mediaId, kind, name, mime }
 const attachBtn = document.getElementById('attach');
 const fileEl = document.getElementById('file');
 const stagedEl = document.getElementById('staged');
-if (CFG.attachments && tg && tg.initData) attachBtn.style.display = '';
-attachBtn.onclick = () => fileEl.click();
+if (CFG.attachments) attachBtn.style.display = '';
+attachBtn.onclick = () => {
+  if (!tg || !tg.initData) { addAgent(CFG.noIdentity); return; }
+  fileEl.click();
+};
 function clearStaged() { staged = null; stagedEl.style.display = 'none'; fileEl.value = ''; }
 document.getElementById('stagedX').onclick = clearStaged;
 fileEl.onchange = async () => {
