@@ -409,13 +409,18 @@ async function sendMessage(v, media) {
 }
 
 const inpEl = document.getElementById('inp');
-// ─── Attachments (config-gated: CFG.attachments) ────────────────────────
+// ─── Attachments — a STANDARD feature of the shared chat widget ─────
+// On by default for every app on this shell; a config may only opt
+// OUT (attachments: false). Opt-IN gating is what silently cost
+// NeuroMonks its attach button on 2026-12-31: the framework feature
+// existed, the app config simply never named the flag. Framework
+// features ship ON; configs customize content, not capabilities.
 let staged = []; // [{ mediaId, kind, name, mime }] — up to 4 per message
 const MAX_ATTACH = 4;
 const attachBtn = document.getElementById('attach');
 const fileEl = document.getElementById('file');
 const stagedEl = document.getElementById('staged');
-if (CFG.attachments) attachBtn.style.display = '';
+if (CFG.attachments !== false) attachBtn.style.display = '';
 attachBtn.onclick = () => {
   if (!tg || !tg.initData) { addAgent(CFG.noIdentity, null, true); return; }
   if (staged.length >= MAX_ATTACH) { addAgent('Up to ' + MAX_ATTACH + ' files per message.', null, true); return; }
