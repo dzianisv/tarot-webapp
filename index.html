@@ -84,14 +84,29 @@ heroVideo.addEventListener('ended', () => { heroVideo.currentTime = 0; heroVideo
 function scrollDown() { chat.scrollTop = chat.scrollHeight; }
 function mediaUrl(mid) { return API + "/api/media?initData=" + encodeURIComponent(tg.initData) + "&mid=" + encodeURIComponent(mid); }
 function renderMedia(d, media) {
-  if (!media || !media.mediaId) return;
-  if (media.kind === 'photo') {
-    const img = document.createElement('img'); img.className = 'att'; img.src = mediaUrl(media.mediaId); img.alt = media.name || 'photo';
-    d.appendChild(img);
-  } else {
-    const chip = document.createElement('span'); chip.className = 'chip'; chip.textContent = media.name || 'file';
-    d.appendChild(chip);
+  if (!media) return;
+  const refs = Array.isArray(media) ? media : [media];
+  for (const ref of refs) {
+    if (!ref || !ref.mediaId) continue;
+    if (ref.kind === 'photo') {
+      const img = document.createElement('img'); img.className = 'att'; img.alt = ref.name || 'photo';
+      // App-asset refs (assets/…) are served by this same Pages site, so
+      // they render directly; user uploads go through /api/media.
+      img.src = ref.mediaId.startsWith('assets/') ? ref.mediaId : mediaUrl(ref.mediaId);
+      d.appendChild(img);
+    } else {
+      const chip = document.createElement('span'); chip.className = 'chip'; chip.textContent = ref.name || 'file';
+      d.appendChild(chip);
+    }
   }
+}
+// Insert a reply's media at the top of an already-streamed bubble
+// (its content so far is a single text node).
+function prependMedia(el, media) {
+  if (!media) return;
+  const tmp = document.createElement('div');
+  renderMedia(tmp, media);
+  while (tmp.firstChild) el.insertBefore(tmp.firstChild, el.firstChild);
 }
 function addUser(text, media) {
   const d = document.createElement('div'); d.className = 'u';
@@ -237,14 +252,14 @@ async function sendMessage(v, media) {
     typing.remove();
     if (d && d.ok) {
       if (d.chat) {
-        if (live.el) live.el.textContent = d.chat;
-        else addAgent(d.chat);
+        if (live.el) { live.el.textContent = d.chat; prependMedia(live.el, d.media); }
+        else addAgent(d.chat, d.media);
         return;
       }
       if (d.prayer) {
         if (live.el) live.el.remove();
         addAgent((CFG.prayerDone || 'It is done.') + (v ? ' — “' + v + '”' : ''));
-        addAgent(d.prayer);
+        addAgent(d.prayer, d.media);
         return;
       }
     }
