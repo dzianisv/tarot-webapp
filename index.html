@@ -56,6 +56,8 @@
   #go:disabled { opacity:.45; }
   #foot { text-align:center; color:#666; font-size: 11.5px; padding: 0 12px 10px; }
   #foot a { color:#9a9a9a; }
+  #credit { text-align:center; font-size: 11px; padding: 0 12px 12px; }
+  #credit a { color:#9a9a9a; text-decoration:none; }
   #loading { display:flex; flex-direction:column; align-items:center; gap:10px; padding:26px 0 6px; color:#9a958c; font-size:13px; }
   #loading .spin { width:26px; height:26px; border-radius:50%; border:3px solid #33302b; border-top-color:#e8b64c; animation:nmspin 0.9s linear infinite; }
   @keyframes nmspin { to { transform: rotate(360deg); } }
@@ -85,6 +87,7 @@
 <div id="bar"><button id="attach" aria-label="Attach a file" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l8.57-8.57A4 4 0 1118 8.84l-8.59 8.57a2 2 0 01-2.83-2.83l8.49-8.48"/></svg></button><input id="inp"><button id="go" aria-label="Send">↑</button></div>
 <input type="file" id="file" multiple style="display:none">
 <div id="foot"></div>
+<div id="credit"><a href="https://agentlabs.cc" target="_blank" rel="noopener">Developed by AgentLabs</a></div>
 <div id="lightbox" role="dialog" aria-label="Image preview"><span class="x">✕</span><img alt="preview"></div>
 <!-- Vendored Markdown pipeline (no runtime CDN): marked renders agent
      Markdown to HTML, DOMPurify sanitizes it. Classic scripts placed
