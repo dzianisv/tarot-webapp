@@ -21,9 +21,11 @@
   .u .chip { background:#e4e4e8; color:#111; border-color:#cfcfd6; }
   #attach { background:transparent; color:#c9c9d1; border:none; width:40px; height:44px; cursor:pointer; flex:0 0 auto; padding:10px; }
   #attach svg { width:22px; height:22px; display:block; }
-  #staged { display:none; align-items:center; gap:8px; padding:6px 14px 0; color:#c9c9d1; font-size:13px; }
-  #staged img { width:38px; height:38px; object-fit:cover; border-radius:8px; }
-  #staged button { background:#26262b; color:#fff; border:1px solid #3a3a41; border-radius:50%; width:24px; height:24px; cursor:pointer; line-height:1; }
+  #staged { display:none; align-items:center; flex-wrap:wrap; gap:8px; padding:6px 14px 0; color:#c9c9d1; font-size:13px; }
+  #staged .chip { display:flex; align-items:center; gap:6px; background:#26262b; border:1px solid #3a3a41; border-radius:10px; padding:3px 8px 3px 3px; max-width:200px; }
+  #staged .chip img { width:32px; height:32px; object-fit:cover; border-radius:7px; }
+  #staged .chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #staged .chip button { background:transparent; color:#fff; border:none; border-radius:50%; width:20px; height:20px; cursor:pointer; line-height:1; flex:0 0 auto; }
   #bar { display:flex; gap:8px; padding: 10px 12px 14px; }
   #inp { flex:1; background:#1c1c1e; border:1px solid #333; color:#fff; border-radius: 999px; padding: 12px 16px; font-size: 15px; outline: none; }
   #go { background:#f2f2f2; color:#000; border:none; border-radius: 50%; width: 44px; height: 44px; font-size: 20px; font-weight:700; cursor:pointer; flex: 0 0 auto; }
@@ -48,9 +50,9 @@
 <div id="loading"><div class="spin"></div><div id="loadingText">Loading…</div></div>
 <div id="mname" title="Tap to rename"></div>
 <div id="chat"></div>
-<div id="staged"><img id="stagedImg" alt=""><span id="stagedName"></span><button id="stagedX" aria-label="Remove attachment">×</button></div>
+<div id="staged"></div>
 <div id="bar"><button id="attach" aria-label="Attach a file" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l8.57-8.57A4 4 0 1118 8.84l-8.59 8.57a2 2 0 01-2.83-2.83l8.49-8.48"/></svg></button><input id="inp"><button id="go" aria-label="Send">↑</button></div>
-<input type="file" id="file" style="display:none">
+<input type="file" id="file" multiple style="display:none">
 <div id="foot"></div>
 <script>
 // ─── Generic agent WebApp shell ─────────────────────────────────────────
@@ -209,7 +211,7 @@ function makeTyping() {
 async function sendViaStream(v, typing, live, media) {
   const r = await fetch(API + "/api/chat/stream", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ initData: tg.initData, faith: persona, intention: v, mediaId: media ? media.mediaId : undefined })
+    body: JSON.stringify({ initData: tg.initData, faith: persona, intention: v, mediaIds: (media || []).map(m => m.mediaId) })
   });
   if (!r.ok || !r.body) throw new Error('stream unavailable');
   const reader = r.body.getReader();
@@ -276,7 +278,7 @@ async function sendMessage(v, media) {
       if (!d) {
         const r = await fetch(API + "/api/chat", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ initData: tg.initData, faith: persona, intention: v, mediaId: media ? media.mediaId : undefined })
+          body: JSON.stringify({ initData: tg.initData, faith: persona, intention: v, mediaIds: (media || []).map(m => m.mediaId) })
         });
         d = await r.json();
       }
@@ -293,34 +295,59 @@ async function sendMessage(v, media) {
 
 const inpEl = document.getElementById('inp');
 // ─── Attachments (config-gated: CFG.attachments) ────────────────────────
-let staged = null; // { mediaId, kind, name, mime }
+let staged = []; // [{ mediaId, kind, name, mime }] — up to 4 per message
+const MAX_ATTACH = 4;
 const attachBtn = document.getElementById('attach');
 const fileEl = document.getElementById('file');
 const stagedEl = document.getElementById('staged');
 if (CFG.attachments) attachBtn.style.display = '';
 attachBtn.onclick = () => {
   if (!tg || !tg.initData) { addAgent(CFG.noIdentity); return; }
+  if (staged.length >= MAX_ATTACH) { addAgent('Up to ' + MAX_ATTACH + ' files per message.'); return; }
   fileEl.click();
 };
-function clearStaged() { staged = null; stagedEl.style.display = 'none'; fileEl.value = ''; }
-document.getElementById('stagedX').onclick = clearStaged;
+function renderStaged() {
+  stagedEl.innerHTML = '';
+  for (const item of staged) {
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    if (item.kind === 'photo') {
+      const img = document.createElement('img');
+      img.src = mediaUrl(item.mediaId);
+      img.alt = '';
+      chip.appendChild(img);
+    }
+    const label = document.createElement('span');
+    label.textContent = item.name;
+    chip.appendChild(label);
+    const x = document.createElement('button');
+    x.textContent = '×';
+    x.setAttribute('aria-label', 'Remove attachment');
+    x.onclick = () => { staged = staged.filter(m => m !== item); renderStaged(); };
+    chip.appendChild(x);
+    stagedEl.appendChild(chip);
+  }
+  stagedEl.style.display = staged.length ? 'flex' : 'none';
+}
+function clearStaged() { staged = []; renderStaged(); fileEl.value = ''; }
 fileEl.onchange = async () => {
-  const f = fileEl.files && fileEl.files[0];
-  if (!f) return;
-  if (f.size > 10 * 1024 * 1024) { addAgent('That file is too large — 10 MB at most.'); clearStaged(); return; }
+  const files = [...(fileEl.files || [])];
+  fileEl.value = '';
+  if (!files.length) return;
   attachBtn.style.opacity = '.4';
   try {
-    const fd = new FormData();
-    fd.append('initData', tg.initData);
-    fd.append('file', f, f.name);
-    const r = await fetch(API + "/api/upload", { method: "POST", body: fd });
-    const d = await r.json();
-    if (!d || !d.ok) throw new Error('upload failed');
-    staged = { mediaId: d.mediaId, kind: d.kind, name: d.name || f.name, mime: f.type };
-    document.getElementById('stagedName').textContent = staged.name;
-    const img = document.getElementById('stagedImg');
-    if (staged.kind === 'photo') { img.src = mediaUrl(staged.mediaId); img.style.display = ''; } else img.style.display = 'none';
-    stagedEl.style.display = 'flex';
+    for (const f of files) {
+      if (staged.length >= MAX_ATTACH) { addAgent('Up to ' + MAX_ATTACH + ' files per message — the rest were skipped.'); break; }
+      if (f.size > 10 * 1024 * 1024) { addAgent('“' + f.name + '” is too large — 10 MB at most.'); continue; }
+      const fd = new FormData();
+      fd.append('initData', tg.initData);
+      fd.append('file', f, f.name);
+      const r = await fetch(API + "/api/upload", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!d || !d.ok) throw new Error('upload failed');
+      staged.push({ mediaId: d.mediaId, kind: d.kind, name: d.name || f.name, mime: f.type });
+      renderStaged();
+    }
   } catch (e) {
     addAgent(CFG.sendError || 'The upload failed. Tap to retry.').classList.add('err');
   } finally { attachBtn.style.opacity = ''; }
@@ -328,7 +355,7 @@ fileEl.onchange = async () => {
 document.getElementById('go').onclick = () => {
   const v = inpEl.value.trim();
   inpEl.value = '';
-  const media = staged;
+  const media = staged.length ? staged.slice() : null;
   if (media) clearStaged();
   if (v || media) sendMessage(v, media);
   else if (tg && tg.initData) sendMessage('');
