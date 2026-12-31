@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Agent</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="agent.config.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #000; color: #f2f2f2; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  #hero { background:#000; padding: 10px 0 2px; text-align:center; cursor:pointer; }
+  #hero video { width: min(90vw, 34vh); border-radius: 12px; display:block; margin: 0 auto; }
+  #mname { text-align:center; font-size: 13px; color:#c9c9d1; padding: 8px 0 10px; cursor: pointer; }
+  #chat { flex:1; overflow-y:auto; padding: 12px 14px; display:flex; flex-direction:column; gap:14px; }
+  .m { max-width: 92%; line-height: 1.45; font-size: 15px; white-space: pre-wrap; align-self: flex-start; }
+  .u { align-self: flex-end; background:#f2f2f2; color:#000; border-radius: 18px; padding: 9px 13px; max-width: 80%; font-size: 15px; white-space: pre-wrap; }
+  .err { color:#ff9c9c; cursor:pointer; }
+  .att { display:block; max-width:220px; width:100%; border-radius:12px; margin-bottom:6px; }
+  .chip { display:inline-block; background:#26262b; color:#e8e8ee; border:1px solid #3a3a41; border-radius:10px; padding:7px 11px; font-size:13px; margin-bottom:6px; }
+  .u .chip { background:#e4e4e8; color:#111; border-color:#cfcfd6; }
+  #attach { background:transparent; color:#c9c9d1; border:none; width:40px; height:44px; cursor:pointer; flex:0 0 auto; padding:10px; }
+  #attach svg { width:22px; height:22px; display:block; }
+  #staged { display:none; align-items:center; gap:8px; padding:6px 14px 0; color:#c9c9d1; font-size:13px; }
+  #staged img { width:38px; height:38px; object-fit:cover; border-radius:8px; }
+  #staged button { background:#26262b; color:#fff; border:1px solid #3a3a41; border-radius:50%; width:24px; height:24px; cursor:pointer; line-height:1; }
+  #bar { display:flex; gap:8px; padding: 10px 12px 14px; }
+  #inp { flex:1; background:#1c1c1e; border:1px solid #333; color:#fff; border-radius: 999px; padding: 12px 16px; font-size: 15px; outline: none; }
+  #go { background:#f2f2f2; color:#000; border:none; border-radius: 50%; width: 44px; height: 44px; font-size: 20px; font-weight:700; cursor:pointer; flex: 0 0 auto; }
+  #go:disabled { opacity:.45; }
+  #foot { text-align:center; color:#666; font-size: 11.5px; padding: 0 12px 10px; }
+  #foot a { color:#9a9a9a; }
+  #loading { display:flex; flex-direction:column; align-items:center; gap:10px; padding:26px 0 6px; color:#9a958c; font-size:13px; }
+  #loading .spin { width:26px; height:26px; border-radius:50%; border:3px solid #33302b; border-top-color:#e8b64c; animation:nmspin 0.9s linear infinite; }
+  @keyframes nmspin { to { transform: rotate(360deg); } }
+  /* Typing indicator: three bouncing dots + a caption, so it is always
+     clear the agent is working and not stuck. */
+  .typing .dots { display:inline-flex; gap:4px; vertical-align: middle; }
+  .typing .dots i { width:7px; height:7px; border-radius:50%; background:#c9c9d1; display:inline-block; animation:tb 1.2s infinite; }
+  .typing .dots i:nth-child(2) { animation-delay:.15s; }
+  .typing .dots i:nth-child(3) { animation-delay:.3s; }
+  @keyframes tb { 0%, 60%, 100% { transform: translateY(0); opacity:.4; } 30% { transform: translateY(-4px); opacity:1; } }
+  .typing .cap { color:#8a8a8a; font-size:12px; margin-left:8px; }
+</style>
+</head>
+<body>
+<div id="hero" title="Tap to change persona"><video autoplay muted loop playsinline></video></div>
+<div id="loading"><div class="spin"></div><div id="loadingText">Loading…</div></div>
+<div id="mname" title="Tap to rename"></div>
+<div id="chat"></div>
+<div id="staged"><img id="stagedImg" alt=""><span id="stagedName"></span><button id="stagedX" aria-label="Remove attachment">×</button></div>
+<div id="bar"><button id="attach" aria-label="Attach a file" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l8.57-8.57A4 4 0 1118 8.84l-8.59 8.57a2 2 0 01-2.83-2.83l8.49-8.48"/></svg></button><input id="inp"><button id="go" aria-label="Send">↑</button></div>
+<input type="file" id="file" style="display:none">
+<div id="foot"></div>
+<script>
+// ─── Generic agent WebApp shell ─────────────────────────────────────────
+// Everything app-specific comes from agent.config.js (window.AGENT_CONFIG):
+// personas (id, name, animation), API base, bot username and strings.
+// The shell talks to the framework Worker's Mini App API:
+//   GET  /api/state            shared history + dossier
+//   POST /api/chat/stream      SSE: delta events, then a final result
+//   POST /api/pray             the same, non-streamed (fallback)
+//   POST /api/faith            persona switch (tap the animation)
+//   POST /api/name             rename (tap the name)
+// Messages carry NO sender labels — the conversation reads like a chat.
+const CFG = window.AGENT_CONFIG;
+const API = CFG.apiBase;
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+document.title = CFG.title || 'Agent';
+document.getElementById('loadingText').textContent = CFG.loadingText || 'Loading…';
+document.getElementById('inp').placeholder = CFG.placeholder || 'Message…';
+document.getElementById('foot').innerHTML = CFG.footerHtml || '';
+
+let PERSONAS = CFG.profiles || CFG.personas || [];
+let byId = Object.fromEntries(PERSONAS.map(p => [p.id, p]));
+function rebuildIndex() { byId = Object.fromEntries(PERSONAS.map(p => [p.id, p])); }
+let persona = CFG.defaultPersona || (PERSONAS[0] && PERSONAS[0].id) || '';
+let customName = '';
+const chat = document.getElementById('chat');
+const heroVideo = document.querySelector('#hero video');
+heroVideo.addEventListener('ended', () => { heroVideo.currentTime = 0; heroVideo.play().catch(() => {}); });
+
+function scrollDown() { chat.scrollTop = chat.scrollHeight; }
+function mediaUrl(mid) { return API + "/api/media?initData=" + encodeURIComponent(tg.initData) + "&mid=" + encodeURIComponent(mid); }
+function renderMedia(d, media) {
+  if (!media || !media.mediaId) return;
+  if (media.kind === 'photo') {
+    const img = document.createElement('img'); img.className = 'att'; img.src = mediaUrl(media.mediaId); img.alt = media.name || 'photo';
+    d.appendChild(img);
+  } else {
+    const chip = document.createElement('span'); chip.className = 'chip'; chip.textContent = media.name || 'file';
+    d.appendChild(chip);
+  }
+}
+function addUser(text, media) {
+  const d = document.createElement('div'); d.className = 'u';
+  renderMedia(d, media);
+  if (text) { const s = document.createElement('span'); s.textContent = text; d.appendChild(s); }
+  chat.appendChild(d); scrollDown(); return d;
+}
+function addAgent(text, media) {
+  const d = document.createElement('div'); d.className = 'm';
+  renderMedia(d, media);
+  const s = document.createElement('span'); s.textContent = text; d.appendChild(s);
+  chat.appendChild(d); scrollDown(); return d;
+}
+function hideLoading() { const l = document.getElementById('loading'); if (l) l.remove(); }
+function displayName() { return customName || (byId[persona] ? byId[persona].name : ''); }
+
+function applyPersona(id, greet, persist = true) {
+  if (!byId[id]) return;
+  persona = id;
+  const p = byId[id];
+  if (!heroVideo.src.endsWith(p.animation)) { heroVideo.src = p.animation; heroVideo.play().catch(() => {}); }
+  document.getElementById('mname').innerHTML = displayName() + ' <span style="color:#8e8ea0;font-size:12px;">✎</span>';
+  if (greet && p.greet) addAgent(p.greet);
+  if (persist && tg && tg.initData) {
+    fetch(API + "/api/faith", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ initData: tg.initData, faith: id })
+    }).catch(() => {});
+  }
+}
+// Persona changes ONLY by tapping the animation: each tap cycles to the
+// next persona. No list is shown.
+applyPersona(persona, false, false);
+document.getElementById('hero').onclick = () => {
+  const ids = PERSONAS.map(p => p.id);
+  applyPersona(ids[(ids.indexOf(persona) + 1) % ids.length], true);
+};
+// Rename by tapping the name.
+const mnameEl = document.getElementById('mname');
+mnameEl.onclick = () => {
+  if (mnameEl.dataset.editing) return;
+  mnameEl.dataset.editing = '1';
+  const inp = document.createElement('input');
+  inp.value = displayName(); inp.maxLength = 30;
+  inp.style.cssText = 'font:inherit;font-weight:600;background:#111;color:#fff;border:1px solid #444;border-radius:6px;padding:2px 6px;width:150px;';
+  mnameEl.textContent = ''; mnameEl.appendChild(inp); inp.focus(); inp.select();
+  const done = (save) => {
+    delete mnameEl.dataset.editing;
+    const v = inp.value.trim();
+    if (save && v.length >= 2) {
+      customName = v;
+      if (tg && tg.initData) {
+        fetch(API + "/api/name", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ initData: tg.initData, name: v })
+        }).catch(() => {});
+      }
+    }
+    mnameEl.innerHTML = displayName() + ' <span style="color:#8e8ea0;font-size:12px;">✎</span>';
+  };
+  inp.onkeydown = (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+  inp.onblur = () => done(true);
+  inp.onclick = (e) => e.stopPropagation();
+};
+
+// Shared context: the bot chat and this WebApp read the same history.
+if (!tg || !tg.initData) {
+  hideLoading();
+  addAgent(CFG.noIdentity || 'Open me from the bot chat.');
+} else {
+  fetch(API + "/api/state?initData=" + encodeURIComponent(tg.initData))
+    .then(r => r.json())
+    .then(d => {
+      hideLoading();
+      if (!d || !d.ok) { addAgent(CFG.loadError || 'Could not load our conversation.'); return; }
+      if (d.monkName) customName = d.monkName;
+      if (Array.isArray(d.profiles) && d.profiles.length) { PERSONAS = d.profiles; rebuildIndex(); }
+      (d.messages || []).forEach(m => { if (m.role === 'user') addUser(m.text, m.media); else addAgent(m.text, m.media); });
+      const p = d.religion || d.persona;
+      if (p && byId[p]) applyPersona(p, false, false);
+    })
+    .catch(() => { hideLoading(); addAgent(CFG.loadError || 'Could not load our conversation.'); });
+}
+
+// ─── Sending, with streaming ────────────────────────────────────────────
+function makeTyping() {
+  const d = document.createElement('div');
+  d.className = 'm typing';
+  d.innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span class="cap"></span>';
+  d.querySelector('.cap').textContent = CFG.thinkingText || 'thinking…';
+  chat.appendChild(d); scrollDown();
+  const slow = setTimeout(() => {
+    const cap = d.querySelector('.cap');
+    if (cap) cap.textContent = CFG.stillThinkingText || 'still thinking…';
+  }, 12000);
+  d._clearSlow = () => clearTimeout(slow);
+  return d;
+}
+
+async function sendViaStream(v, typing, live, media) {
+  const r = await fetch(API + "/api/chat/stream", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: tg.initData, faith: persona, intention: v, mediaId: media ? media.mediaId : undefined })
+  });
+  if (!r.ok || !r.body) throw new Error('stream unavailable');
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let final = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const blocks = buffer.split('\n\n');
+    buffer = blocks.pop() || '';
+    for (const block of blocks) {
+      const ev = (block.match(/^event: (.+)$/m) || [])[1];
+      const dataLine = (block.match(/^data: (.+)$/m) || [])[1];
+      if (!ev || !dataLine) continue;
+      let data = null;
+      try { data = JSON.parse(dataLine); } catch (e) { continue; }
+      if (ev === 'delta' && data.text) {
+        if (!live.el) { typing.remove(); live.el = addAgent(''); }
+        live.el.textContent += data.text; scrollDown();
+      } else if (ev === 'final') {
+        final = data;
+      } else if (ev === 'error') {
+        throw new Error('stream error');
+      }
+    }
+  }
+  return final;
+}
+
+async function sendMessage(v, media) {
+  addUser(v, media);
+  const go = document.getElementById('go');
+  go.disabled = true;
+  const typing = makeTyping();
+  const live = { el: null };
+  const finishWith = (d) => {
+    typing._clearSlow && typing._clearSlow();
+    typing.remove();
+    if (d && d.ok) {
+      if (d.chat) {
+        if (live.el) live.el.textContent = d.chat;
+        else addAgent(d.chat);
+        return;
+      }
+      if (d.prayer) {
+        if (live.el) live.el.remove();
+        addAgent((CFG.prayerDone || 'It is done.') + (v ? ' — “' + v + '”' : ''));
+        addAgent(d.prayer);
+        return;
+      }
+    }
+    if (live.el) live.el.remove();
+    const err = addAgent(CFG.sendError || 'The connection failed. Tap to retry.');
+    err.classList.add('err');
+    err.onclick = () => { err.remove(); sendMessage(v, media); };
+  };
+  try {
+    if (tg && tg.initData) {
+      let d = null;
+      try { d = await sendViaStream(v, typing, live, media); }
+      catch (e) { d = null; }
+      if (!d) {
+        const r = await fetch(API + "/api/chat", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ initData: tg.initData, faith: persona, intention: v, mediaId: media ? media.mediaId : undefined })
+        });
+        d = await r.json();
+      }
+      finishWith(d);
+      return;
+    }
+    throw new Error('no initData');
+  } catch (e) {
+    finishWith(null);
+  } finally {
+    go.disabled = false;
+  }
+}
+
+const inpEl = document.getElementById('inp');
+// ─── Attachments (config-gated: CFG.attachments) ────────────────────────
+let staged = null; // { mediaId, kind, name, mime }
+const attachBtn = document.getElementById('attach');
+const fileEl = document.getElementById('file');
+const stagedEl = document.getElementById('staged');
+if (CFG.attachments && tg && tg.initData) attachBtn.style.display = '';
+attachBtn.onclick = () => fileEl.click();
+function clearStaged() { staged = null; stagedEl.style.display = 'none'; fileEl.value = ''; }
+document.getElementById('stagedX').onclick = clearStaged;
+fileEl.onchange = async () => {
+  const f = fileEl.files && fileEl.files[0];
+  if (!f) return;
+  if (f.size > 10 * 1024 * 1024) { addAgent('That file is too large — 10 MB at most.'); clearStaged(); return; }
+  attachBtn.style.opacity = '.4';
+  try {
+    const fd = new FormData();
+    fd.append('initData', tg.initData);
+    fd.append('file', f, f.name);
+    const r = await fetch(API + "/api/upload", { method: "POST", body: fd });
+    const d = await r.json();
+    if (!d || !d.ok) throw new Error('upload failed');
+    staged = { mediaId: d.mediaId, kind: d.kind, name: d.name || f.name, mime: f.type };
+    document.getElementById('stagedName').textContent = staged.name;
+    const img = document.getElementById('stagedImg');
+    if (staged.kind === 'photo') { img.src = mediaUrl(staged.mediaId); img.style.display = ''; } else img.style.display = 'none';
+    stagedEl.style.display = 'flex';
+  } catch (e) {
+    addAgent(CFG.sendError || 'The upload failed. Tap to retry.').classList.add('err');
+  } finally { attachBtn.style.opacity = ''; }
+};
+document.getElementById('go').onclick = () => {
+  const v = inpEl.value.trim();
+  inpEl.value = '';
+  const media = staged;
+  if (media) clearStaged();
+  if (v || media) sendMessage(v, media);
+  else if (tg && tg.initData) sendMessage('');
+};
+inpEl.onkeydown = (e) => { if (e.key === 'Enter') document.getElementById('go').click(); };
+</script>
+</body>
+</html>
