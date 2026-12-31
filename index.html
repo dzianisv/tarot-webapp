@@ -258,22 +258,51 @@ mnameEl.onclick = () => {
 };
 
 // Shared context: the bot chat and this WebApp read the same history.
-if (!tg || !tg.initData) {
-  hideLoading();
-  addAgent(CFG.noIdentity || 'Open me from the bot chat.', null, true);
-} else {
+// Telegram keeps this webview alive for days, so the history is
+// re-fetched whenever the app becomes visible again — messages sent
+// in the bot chat meanwhile must appear here without a restart
+// (Den, 2026-12-31: "message from telegram are not on Webapp").
+let renderedSig = '';
+function historySig(messages) {
+  if (!messages.length) return '0';
+  const last = messages[messages.length - 1];
+  return messages.length + '|' + (last.text || '').length + '|' + (last.text || '').slice(-24);
+}
+function renderHistory(d) {
+  chat.innerHTML = '';
+  (d.messages || []).forEach(m => { if (m.role === 'user') addUser(m.text, m.media); else addAgent(m.text, m.media); });
+  renderedSig = historySig(d.messages || []);
+  scrollDown();
+}
+function loadState(refresh) {
   fetch(API + "/api/state?initData=" + encodeURIComponent(tg.initData))
     .then(r => r.json())
     .then(d => {
       hideLoading();
-      if (!d || !d.ok) { addAgent(CFG.loadError || 'Could not load our conversation.', null, true); return; }
+      if (!d || !d.ok) { if (!refresh) addAgent(CFG.loadError || 'Could not load our conversation.', null, true); return; }
       if (d.monkName) customName = d.monkName;
       if (Array.isArray(d.profiles) && d.profiles.length) { PERSONAS = d.profiles; rebuildIndex(); }
-      (d.messages || []).forEach(m => { if (m.role === 'user') addUser(m.text, m.media); else addAgent(m.text, m.media); });
+      if (!refresh || historySig(d.messages || []) !== renderedSig) renderHistory(d);
       const p = d.religion || d.persona;
       if (p && byId[p]) applyPersona(p, false, false);
     })
-    .catch(() => { hideLoading(); addAgent(CFG.loadError || 'Could not load our conversation.', null, true); });
+    .catch(() => { hideLoading(); if (!refresh) addAgent(CFG.loadError || 'Could not load our conversation.', null, true); });
+}
+if (!tg || !tg.initData) {
+  hideLoading();
+  addAgent(CFG.noIdentity || 'Open me from the bot chat.', null, true);
+} else {
+  loadState(false);
+  const refreshWhenVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    const go = document.getElementById('go');
+    if (go && go.disabled) return; // a send is in flight; its own reply is fresher
+    if (chat.querySelector('.typing')) return;
+    loadState(true);
+  };
+  document.addEventListener('visibilitychange', refreshWhenVisible);
+  window.addEventListener('focus', refreshWhenVisible);
+  if (tg.onEvent) tg.onEvent('activated', refreshWhenVisible);
 }
 
 // ─── Sending, with streaming ────────────────────────────────────────────
