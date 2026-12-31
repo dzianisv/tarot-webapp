@@ -18,12 +18,6 @@ window.AGENT_CONFIG = {
   defaultPersona: "tarot",
   profiles: [
     { id: "tarot", name: "Madame Zara", animation: "assets/tarot-zara.mp4",
-      greet: "Welcome, welcome — I am Madame Zara. Sit down, the candles are already lit.
-
-Ask me anything and I will read the cards for you. You can also send a photo of your own spread, and I will read the cards I see.
-
-Every morning at eight, New York time, I will draw one card for your day — /stop ends that any time.
-
-Now tell me: what is on your heart today?" }
+      greet: "Welcome, welcome — I am Madame Zara. Sit down, the candles are already lit.\n\nAsk me anything and I will read the cards for you. You can also send a photo of your own spread, and I will read the cards I see.\n\nEvery morning at eight, New York time, I will draw one card for your day — /stop ends that any time.\n\nNow tell me: what is on your heart today?"
   ]
 };
