@@ -16,15 +16,20 @@
   .m { max-width: 92%; line-height: 1.45; font-size: 15px; white-space: pre-wrap; align-self: flex-start; }
   .u { align-self: flex-end; background:#f2f2f2; color:#000; border-radius: 18px; padding: 9px 13px; max-width: 80%; font-size: 15px; white-space: pre-wrap; }
   .err { color:#ff9c9c; cursor:pointer; }
-  .att { display:block; max-width:220px; width:100%; border-radius:12px; margin-bottom:6px; }
+  /* A message's attachments live in one wrapping row: photos share the
+     row (two at ~48% each), a lone photo caps at 220px, cards are never
+     cropped (height auto, no object-fit), chips sit inline. */
+  .atts { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; align-items:flex-start; }
+  .atts .att { flex:1 1 110px; min-width:0; width:100%; max-width:220px; height:auto; border-radius:12px; display:block; }
+  .atts .chip { flex:0 1 auto; min-width:0; margin-bottom:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .chip { display:inline-block; background:#26262b; color:#e8e8ee; border:1px solid #3a3a41; border-radius:10px; padding:7px 11px; font-size:13px; margin-bottom:6px; }
   .u .chip { background:#e4e4e8; color:#111; border-color:#cfcfd6; }
   #attach { background:transparent; color:#c9c9d1; border:none; width:40px; height:44px; cursor:pointer; flex:0 0 auto; padding:10px; }
   #attach svg { width:22px; height:22px; display:block; }
-  #staged { display:none; align-items:center; flex-wrap:wrap; gap:8px; padding:6px 14px 0; color:#c9c9d1; font-size:13px; }
-  #staged .chip { display:flex; align-items:center; gap:6px; background:#26262b; border:1px solid #3a3a41; border-radius:10px; padding:3px 8px 3px 3px; max-width:200px; }
+  #staged { display:none; flex-direction:row; align-items:flex-start; flex-wrap:wrap; gap:8px; padding:6px 14px 0; color:#c9c9d1; font-size:13px; }
+  #staged .chip { display:flex; flex:0 1 auto; min-width:0; align-items:center; gap:6px; background:#26262b; border:1px solid #3a3a41; border-radius:10px; padding:3px 8px 3px 3px; max-width:calc(50% - 4px); margin-bottom:0; }
   #staged .chip img { width:32px; height:32px; object-fit:cover; border-radius:7px; }
-  #staged .chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #staged .chip span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #staged .chip button { background:transparent; color:#fff; border:none; border-radius:50%; width:20px; height:20px; cursor:pointer; line-height:1; flex:0 0 auto; }
   #bar { display:flex; gap:8px; padding: 10px 12px 14px; }
   #inp { flex:1; background:#1c1c1e; border:1px solid #333; color:#fff; border-radius: 999px; padding: 12px 16px; font-size: 15px; outline: none; }
@@ -88,19 +93,29 @@ function mediaUrl(mid) { return API + "/api/media?initData=" + encodeURIComponen
 function renderMedia(d, media) {
   if (!media) return;
   const refs = Array.isArray(media) ? media : [media];
+  const wrap = document.createElement('div'); wrap.className = 'atts';
   for (const ref of refs) {
     if (!ref || !ref.mediaId) continue;
     if (ref.kind === 'photo') {
       const img = document.createElement('img'); img.className = 'att'; img.alt = ref.name || 'photo';
+      // A failed image (missing asset, Pages SPA fallback returning HTML,
+      // network) must never show as a broken icon: swap it for a labeled
+      // chip in the document-chip style. Handler is set before src.
+      img.onerror = () => {
+        const chip = document.createElement('span'); chip.className = 'chip';
+        chip.textContent = ref.name || 'photo';
+        img.replaceWith(chip);
+      };
       // App-asset refs (assets/…) are served by this same Pages site, so
       // they render directly; user uploads go through /api/media.
       img.src = ref.mediaId.startsWith('assets/') ? ref.mediaId : mediaUrl(ref.mediaId);
-      d.appendChild(img);
+      wrap.appendChild(img);
     } else {
       const chip = document.createElement('span'); chip.className = 'chip'; chip.textContent = ref.name || 'file';
-      d.appendChild(chip);
+      wrap.appendChild(chip);
     }
   }
+  if (wrap.childNodes.length) d.appendChild(wrap);
 }
 // Insert a reply's media at the top of an already-streamed bubble
 // (its content so far is a single text node).
